@@ -7,7 +7,13 @@ from django.db import transaction
 from django.db import IntegrityError
 import logging
 from django.contrib.auth import get_user_model
-from .forms import MemberRegistrationForm, CustomUserCreationForm, CustomAuthenticationForm
+from .forms import (
+    AccountProfileUpdateForm,
+    MemberAccountUpdateForm,
+    MemberRegistrationForm,
+    CustomUserCreationForm,
+    CustomAuthenticationForm,
+)
 from membership.models import Member
 from django.contrib.auth import authenticate, login, logout
 from membership.models import Member, MemberCategory
@@ -25,7 +31,15 @@ from .notifications import send_user_registration_notification
 from reps.models import District
 from membership.models import MembershipApprovalAudit
 from .permissions import get_staff_district, is_national_administrator, require_application_access
-from django.contrib.auth.views import PasswordChangeView, PasswordChangeDoneView
+from .middleware import MEMBER_ONLINE_TIMEOUT
+from django.contrib.auth.views import (
+    PasswordChangeView,
+    PasswordChangeDoneView,
+    PasswordResetView,
+    PasswordResetDoneView,
+    PasswordResetConfirmView,
+    PasswordResetCompleteView,
+)
 from django.urls import reverse_lazy
 
 logger = logging.getLogger(__name__)
@@ -207,11 +221,93 @@ def profile(request):
 
 
 @login_required
+def update_member_profile(request):
+    try:
+        member = Member.objects.get(user=request.user)
+    except Member.DoesNotExist:
+        member = None
+
+    create_member_profile = (
+        member is None
+        and (request.user.role == 'admin' or request.user.is_superuser)
+    )
+
+    if member is None and request.user.role == 'member':
+        messages.warning(request, 'Please complete your member profile.')
+        return redirect('complete_member_profile')
+
+    if member is None and not create_member_profile:
+        if request.method == 'POST':
+            account_form = AccountProfileUpdateForm(request.POST, request.FILES, instance=request.user)
+            if account_form.is_valid():
+                account_form.save()
+                messages.success(request, 'Your profile has been updated.')
+                return redirect('staff_dashboard')
+        else:
+            account_form = AccountProfileUpdateForm(instance=request.user)
+
+        return render(request, 'accounts/register.html', {
+            'form': account_form,
+            'is_profile_update': True,
+        })
+
+    if member is None:
+        member = Member(
+            user=request.user,
+            first_name=request.user.first_name,
+            last_name=request.user.last_name,
+            email=request.user.email,
+            phone_number=request.user.phone_number,
+            dob=request.user.date_of_birth,
+            membership_status='pending',
+        )
+
+    if request.method == 'POST':
+        form = MemberRegistrationForm(request.POST, request.FILES, instance=member)
+        account_form = MemberAccountUpdateForm(request.POST, instance=request.user)
+        if form.is_valid() and account_form.is_valid():
+            with transaction.atomic():
+                member = form.save(commit=False)
+                user = account_form.save(commit=False)
+                user.first_name = member.first_name
+                user.last_name = member.last_name
+                user.phone_number = member.phone_number
+                user.save()
+                member.email = user.email
+                member.save()
+
+            if create_member_profile:
+                messages.success(request, 'Your member profile has been submitted for approval.')
+            else:
+                messages.success(request, 'Your profile has been updated.')
+            if request.user.role == 'member':
+                return redirect('profile')
+            return redirect('staff_dashboard')
+    else:
+        form = MemberRegistrationForm(instance=member)
+        account_form = MemberAccountUpdateForm(instance=request.user)
+
+    return render(request, 'accounts/register.html', {
+        'form': form,
+        'account_form': account_form,
+        'is_profile_update': True,
+    })
+
+
+@login_required
 def dashboard(request):
     if request.user.role in ['admin', 'staff', 'district_staff']:
         return redirect('staff_dashboard')
     else:
         return redirect('member_dashboard')
+
+
+@login_required
+@require_POST
+def member_presence_heartbeat(request):
+    if request.user.role != 'member':
+        return JsonResponse({'error': 'Member presence is only available to members.'}, status=403)
+    return JsonResponse({'ok': True})
 
 
 @login_required
@@ -232,6 +328,15 @@ def staff_dashboard(request):
         'district', 'last_name', 'first_name'
     )
     all_members = list(members_qs)
+    presence_now = timezone.now()
+    online_members = list(
+        members_scope.filter(
+            membership_status='active',
+            user__role='member',
+            user__last_activity__gte=presence_now - MEMBER_ONLINE_TIMEOUT,
+            user__online_since__isnull=False,
+        ).select_related('user', 'district').order_by('last_name', 'first_name')
+    )
     pending_members = [
         member for member in all_members if member.membership_status == 'pending'
     ][:25]
@@ -393,6 +498,10 @@ def staff_dashboard(request):
         'returned_members': members_scope.filter(membership_status='returned')[:25],
         'rejected_members': members_scope.filter(membership_status='rejected')[:25],
         'recent_approval_activity': MembershipApprovalAudit.objects.filter(application__in=members_scope).select_related('acting_user', 'staff_district', 'application')[:10],
+        'online_members': online_members,
+        'online_members_count': len(online_members),
+        'presence_now': presence_now,
+        'presence_timeout_minutes': int(MEMBER_ONLINE_TIMEOUT.total_seconds() // 60),
     }
     return render(request, 'accounts/staff_dashboard.html', context)
 
@@ -493,6 +602,26 @@ class CustomPasswordChangeView(PasswordChangeView):
 
 class CustomPasswordChangeDoneView(PasswordChangeDoneView):
     template_name = 'accounts/password_change_done.html'
+
+
+class CustomPasswordResetView(PasswordResetView):
+    template_name = 'accounts/password_reset.html'
+    email_template_name = 'accounts/password_reset_email.html'
+    subject_template_name = 'accounts/password_reset_subject.txt'
+    success_url = reverse_lazy('password_reset_done')
+
+
+class CustomPasswordResetDoneView(PasswordResetDoneView):
+    template_name = 'accounts/password_reset_done.html'
+
+
+class CustomPasswordResetConfirmView(PasswordResetConfirmView):
+    template_name = 'accounts/password_reset_confirm.html'
+    success_url = reverse_lazy('password_reset_complete')
+
+
+class CustomPasswordResetCompleteView(PasswordResetCompleteView):
+    template_name = 'accounts/password_reset_complete.html'
 
 
 def inprogress_trend(request):

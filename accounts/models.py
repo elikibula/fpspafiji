@@ -14,6 +14,8 @@ class CustomUser(AbstractUser):
     phone_number = models.CharField(max_length=15, blank=True)
     profile_picture = models.ImageField(upload_to='profile_pics/', blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
+    last_activity = models.DateTimeField(null=True, blank=True, db_index=True)
+    online_since = models.DateTimeField(null=True, blank=True)
     
     # Additional fields for staff
     department = models.CharField(max_length=100, blank=True)

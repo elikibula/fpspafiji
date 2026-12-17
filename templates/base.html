@@ -48,7 +48,8 @@
     <!-- Custom CSS -->
     <link href="{% static 'css/styles.css' %}" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.datatables.net/2.3.8/css/dataTables.dataTables.min.css">
-    <link href="{% static 'css/datatables.css' %}" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.datatables.net/buttons/3.2.6/css/buttons.dataTables.min.css">
+    <link href="{% static 'css/datatables.css' %}?v=2" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@splidejs/splide@4.1.4/dist/css/splide.min.css">
     
     <!-- JS Libraries -->
@@ -61,8 +62,13 @@
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-0XVW8S0B0M"></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@splidejs/splide@4.1.4/dist/js/splide.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.datatables.net/2.3.8/js/dataTables.min.js"></script>
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script> 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js"></script>
+    <script src="https://cdn.datatables.net/buttons/3.2.6/js/dataTables.buttons.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/3.2.6/js/buttons.html5.min.js"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
@@ -239,7 +245,44 @@
             }
         });
     </script>
-    <script src="{% static 'js/datatables-init.js' %}?v=2"></script>
+    <script src="{% static 'js/datatables-init.js' %}?v=3"></script>
+    {% if user.is_authenticated and user.role == "member" %}
+        <form id="member-presence-csrf" hidden>{% csrf_token %}</form>
+        <script>
+            (() => {
+                const csrfField = document.querySelector("#member-presence-csrf input[name='csrfmiddlewaretoken']");
+                if (!csrfField) {
+                    return;
+                }
+
+                const heartbeat = () => {
+                    if (document.visibilityState !== "visible") {
+                        return;
+                    }
+
+                    fetch("{% url 'member_presence_heartbeat' %}", {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "X-CSRFToken": csrfField.value },
+                    }).then((response) => {
+                        if (!response.ok) {
+                            console.error("Member presence heartbeat failed:", response.status);
+                        }
+                    }).catch((error) => {
+                        console.error("Member presence heartbeat failed:", error);
+                    });
+                };
+
+                heartbeat();
+                window.setInterval(heartbeat, 60000);
+                document.addEventListener("visibilitychange", () => {
+                    if (document.visibilityState === "visible") {
+                        heartbeat();
+                    }
+                });
+            })();
+        </script>
+    {% endif %}
     {% block extra_js %}{% endblock %}
 </body>
 </html>

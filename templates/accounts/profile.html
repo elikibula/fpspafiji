@@ -15,8 +15,10 @@
             <div class="px-8 py-10">
                 <!-- Profile Header -->
                 <div class="flex items-center space-x-6 mb-8">
-                    {% if user.profile_photo %}
-                        <img src="{{ user.profile_photo.url }}" alt="{{ user.username }}" class="w-24 h-24 rounded-full object-cover border-2 border-gray-200">
+                    {% if member and member.profile_photo %}
+                        <img src="{{ member.profile_photo.url }}" alt="{{ user.username }}" class="w-24 h-24 rounded-full object-cover border-2 border-gray-200">
+                    {% elif user.profile_picture %}
+                        <img src="{{ user.profile_picture.url }}" alt="{{ user.username }}" class="w-24 h-24 rounded-full object-cover border-2 border-gray-200">
                     {% else %}
                         <div class="w-24 h-24 rounded-full bg-gray-400 flex items-center justify-center text-white text-3xl font-bold">
                             {{ user.username|slice:":1"|upper }}

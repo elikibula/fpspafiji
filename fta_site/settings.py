@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 load_dotenv()
 
@@ -12,11 +13,17 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY SETTINGS
 # ==============================================================================
 
-SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-fallback-key-for-dev')
-
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = [
+SECRET_KEY = os.getenv('SECRET_KEY')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            'SECRET_KEY must be set when DEBUG is disabled.'
+        )
+    SECRET_KEY = 'django-insecure-local-development-key'
+
+DEFAULT_ALLOWED_HOSTS = [
     '127.0.0.1',
     'localhost',
     '0.0.0.0',
@@ -26,6 +33,20 @@ ALLOWED_HOSTS = [
     'fhtafiji.org',
     'www.fhtafiji.org',
     'fpspafiji.pythonanywhere.com',
+]
+ALLOWED_HOSTS = list(dict.fromkeys(
+    DEFAULT_ALLOWED_HOSTS
+    + [
+        host.strip()
+        for host in os.getenv('ALLOWED_HOSTS', '').split(',')
+        if host.strip()
+    ]
+))
+
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
 ]
 # Security settings for production
 if not DEBUG:
@@ -62,7 +83,6 @@ THIRD_PARTY_APPS = [
 
 LOCAL_APPS = [
     'mainapp',
-    'livestream',
     'news',
     'events',
     'reps',
@@ -104,6 +124,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'accounts.middleware.MemberPresenceMiddleware',
     'accounts.middleware.PendingMemberApprovalMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -141,12 +162,83 @@ WSGI_APPLICATION = 'fta_site.wsgi.application'
 # DATABASE CONFIGURATION
 # ==============================================================================
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+database_url = os.getenv('DATABASE_URL', '').strip()
+
+if database_url:
+    from urllib.parse import parse_qs, urlparse
+
+    parsed_database = urlparse(database_url)
+    database_scheme = parsed_database.scheme.lower()
+    database_engines = {
+        'postgres': 'django.db.backends.postgresql',
+        'postgresql': 'django.db.backends.postgresql',
+        'sqlite': 'django.db.backends.sqlite3',
     }
-}
+    if database_scheme not in database_engines:
+        raise ImproperlyConfigured(
+            f'Unsupported DATABASE_URL scheme: {parsed_database.scheme}'
+        )
+
+    if database_scheme == 'sqlite':
+        database_name = parsed_database.path
+    else:
+        database_name = parsed_database.path.lstrip('/')
+
+    if database_scheme == 'sqlite':
+        DATABASES = {
+            'default': {
+                'ENGINE': database_engines[database_scheme],
+                'NAME': (
+                    BASE_DIR / database_name
+                    if not database_name.startswith('/')
+                    else database_name
+                ),
+            }
+        }
+    else:
+        database_options = parse_qs(parsed_database.query)
+        DATABASES = {
+            'default': {
+                'ENGINE': database_engines[database_scheme],
+                'NAME': database_name,
+                'USER': parsed_database.username or '',
+                'PASSWORD': parsed_database.password or '',
+                'HOST': parsed_database.hostname or '',
+                'PORT': parsed_database.port or '',
+                'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '600')),
+            }
+        }
+        if database_options.get('sslmode'):
+            DATABASES['default']['OPTIONS'] = {
+                'sslmode': database_options['sslmode'][0],
+            }
+elif os.getenv('DB_HOST') and os.getenv('DB_NAME'):
+    database_config = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.getenv('DB_NAME'),
+            'USER': os.getenv('DB_USER', ''),
+            'PASSWORD': os.getenv('DB_PASSWORD', ''),
+            'HOST': os.getenv('DB_HOST'),
+            'PORT': os.getenv('DB_PORT', '5432'),
+            'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '600')),
+        }
+    }
+    db_sslmode = os.getenv('DB_SSLMODE', '').strip()
+    if db_sslmode:
+        database_config['default']['OPTIONS'] = {'sslmode': db_sslmode}
+    DATABASES = database_config
+else:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            'DATABASE_URL or DB_HOST and DB_NAME must be set when DEBUG is disabled.'
+        )
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 
 
@@ -173,16 +265,42 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
-# Email configuration (for development)
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+def env_bool(name, default=False):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {'1', 'true', 'yes', 'on'}
 
-# For production, use:
-# EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-# EMAIL_HOST = 'your-smtp-host'
-# EMAIL_PORT = 587
-# EMAIL_USE_TLS = True
-# EMAIL_HOST_USER = 'your-email@example.com'
-# EMAIL_HOST_PASSWORD = 'your-password'
+
+EMAIL_HOST = os.getenv('EMAIL_HOST', '').strip()
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '').strip()
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', True)
+EMAIL_USE_SSL = env_bool('EMAIL_USE_SSL', False)
+DEFAULT_FROM_EMAIL = os.getenv(
+    'DEFAULT_FROM_EMAIL',
+    os.getenv('EMAIL_HOST_USER', 'noreply@example.com'),
+)
+
+if DEBUG:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+else:
+    if not EMAIL_HOST:
+        raise ImproperlyConfigured(
+            'EMAIL_HOST must be set when DEBUG is disabled.'
+        )
+    if EMAIL_USE_TLS and EMAIL_USE_SSL:
+        raise ImproperlyConfigured(
+            'EMAIL_USE_TLS and EMAIL_USE_SSL cannot both be enabled.'
+        )
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+
+REGISTRATION_NOTIFICATION_EMAILS = [
+    email.strip()
+    for email in os.getenv('REGISTRATION_NOTIFICATION_EMAILS', '').split(',')
+    if email.strip()
+]
 
 
 # ==============================================================================
@@ -372,11 +490,19 @@ FTA_SETTINGS = {
 }
 
 # Cache configuration (for production)
-if not DEBUG:
+REDIS_URL = os.getenv('REDIS_URL', '').strip()
+if REDIS_URL:
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-            'LOCATION': os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/1'),
+            'LOCATION': REDIS_URL,
+        }
+    }
+elif not DEBUG:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'production-fallback-cache',
         }
     }
 else:

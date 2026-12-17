@@ -29,6 +29,27 @@ document.addEventListener("DOMContentLoaded", () => {
             .map((cell, index) => ({ index, label: cell.textContent.trim().toLowerCase() }))
             .filter(({ label }) => label === "action" || label === "actions")
             .map(({ index }) => index);
+        const exportTitle = table.dataset.exportTitle || document.title;
+        const exportButtons = [
+            {
+                extend: "excelHtml5",
+                text: "Export Excel",
+                title: exportTitle,
+                exportOptions: {
+                    columns: (index) => !actionColumns.includes(index)
+                }
+            },
+            {
+                extend: "pdfHtml5",
+                text: "Export PDF",
+                title: exportTitle,
+                orientation: "landscape",
+                pageSize: "A4",
+                exportOptions: {
+                    columns: (index) => !actionColumns.includes(index)
+                }
+            }
+        ];
 
         Array.from(table.tHead.rows[0].cells).forEach((cell, index) => {
             if (!actionColumns.includes(index)) {
@@ -45,6 +66,12 @@ document.addEventListener("DOMContentLoaded", () => {
             ordering: true,
             autoWidth: false,
             order: [],
+            layout: {
+                topStart: ["pageLength", { buttons: exportButtons }],
+                topEnd: "search",
+                bottomStart: "info",
+                bottomEnd: "paging"
+            },
             columnDefs: actionColumns.length
                 ? [{ targets: actionColumns, orderable: false, searchable: false }]
                 : [],

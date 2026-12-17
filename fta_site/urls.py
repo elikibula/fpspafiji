@@ -6,7 +6,14 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.views.static import serve as static_serve
 
+from .admin_exports import export_changelist
+
 urlpatterns = [
+    path(
+        'admin/export-excel/<str:app_label>/<str:model_name>/',
+        admin.site.admin_view(export_changelist),
+        name='admin_export_excel',
+    ),
     path('admin/', admin.site.urls),
     path('ckeditor5/', include('django_ckeditor_5.urls')),
     path('', views.home, name="home"),
@@ -14,7 +21,6 @@ urlpatterns = [
     path('areas/', include('reps.urls')),
     path('district-representatives/', district_representatives, name='district_representatives'),
     path('training/', include('training.urls')),
-    path('livestream/', include('livestream.urls')),
     path('about/', views.about, name='about'),
     path('services/', views.services, name='services'),
     path('resources/', views.resources, name='resources'),

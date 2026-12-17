@@ -34,6 +34,29 @@ class CustomUserChangeForm(UserChangeForm):
         model = CustomUser
         fields = ('username', 'email', 'first_name', 'last_name', 'phone_number', 'profile_picture')
 
+class MemberAccountUpdateForm(forms.ModelForm):
+    class Meta:
+        model = CustomUser
+        fields = ('username', 'email')
+
+class AccountProfileUpdateForm(forms.ModelForm):
+    class Meta:
+        model = CustomUser
+        fields = (
+            'username',
+            'email',
+            'first_name',
+            'last_name',
+            'phone_number',
+            'date_of_birth',
+            'profile_picture',
+            'department',
+            'position',
+        )
+        widgets = {
+            'date_of_birth': forms.DateInput(attrs={'type': 'date'}),
+        }
+
 class CustomAuthenticationForm(AuthenticationForm):
     username = forms.CharField(label='Username or Email')
 

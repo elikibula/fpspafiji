@@ -7,5 +7,8 @@ django-widget-tweaks==1.5.0
 pillow==11.3.0
 psycopg2-binary==2.9.11
 python-dotenv==1.1.1
+redis==7.4.1
+reportlab==4.4.9
 sqlparse==0.5.3
 tzdata==2025.2
+XlsxWriter==3.2.9
